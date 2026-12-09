@@ -60,7 +60,15 @@ export class TicketingStack extends cdk.Stack {
 
     const failedEventsQueue = new sqs.Queue(this, "FailedEventsQ", {
       receiveMessageWaitTime: cdk.Duration.seconds(10),
-    }); // event driven architecture lab, dead-letter
+    }); // event driven architecture lab, dead-letter queue
+
+    const ordersPlacedTopic = new sns.Topic(this, "OrdersPlacedTopic", {
+      displayName: "Orders placed topic",
+    });
+
+    const ticketsSoldQueue = new sqs.Queue(this, "TicketsSoldQ", {
+      receiveMessageWaitTime: cdk.Duration.seconds(10),
+    });
 
     // Lambda functions
 
@@ -95,6 +103,7 @@ export class TicketingStack extends cdk.Stack {
       memorySize: 128,
       environment: {
         TABLE_NAME: ordersTable.tableName,
+        TOPIC_ARN: ordersPlacedTopic.topicArn,
         REGION: "eu-west-1",
       },
     });
@@ -105,6 +114,7 @@ export class TicketingStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(15),
       memorySize: 128,
       environment: {
+        TABLE_NAME: eventsTable.tableName,
         REGION: "eu-west-1",
       },
     });
@@ -129,12 +139,16 @@ export class TicketingStack extends cdk.Stack {
           detail: sns.FilterOrPolicy.policy({
             eventId: sns.FilterOrPolicy.filter(
               sns.SubscriptionFilter.stringFilter({
-                matchPrefixes: ["E"], 
+                matchPrefixes: ["E"],
               })
             ),
           }),
         },
       })
+    );
+
+    ordersPlacedTopic.addSubscription(
+      new subs.SqsSubscription(ticketsSoldQueue)
     );
 
     lambdaB.addEventSource(
@@ -144,10 +158,17 @@ export class TicketingStack extends cdk.Stack {
       })
     );
 
-    // event driven architecture lab, dead-letter queue 
-    lambdaC.addEventSource( 
+    // event driven architecture lab, dead-letter queue
+    lambdaC.addEventSource(
       new events.SqsEventSource(ordersQueue, {
         batchSize: 10,
+        maxBatchingWindow: cdk.Duration.seconds(10),
+      })
+    );
+
+    lambdaD.addEventSource(
+      new events.SqsEventSource(ticketsSoldQueue, {
+        batchSize: 5,
         maxBatchingWindow: cdk.Duration.seconds(10),
       })
     );
@@ -156,6 +177,8 @@ export class TicketingStack extends cdk.Stack {
 
     eventsTable.grantReadWriteData(lambdaA);
     ordersTable.grantReadWriteData(lambdaC);
+    eventsTable.grantReadWriteData(lambdaD);
+    ordersPlacedTopic.grantPublish(lambdaC);
 
     // Output
 
