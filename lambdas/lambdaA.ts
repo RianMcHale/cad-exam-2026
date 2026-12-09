@@ -14,12 +14,16 @@ export const handler: SNSHandler = async (event) => {
     const venueType = attrs.venue_type.Value as VenueType;
     const eventType = attrs.event_type.Value as EventType;
 
+    if (eventType === "Sport" && venueType === "Theatre") {
+      throw new Error(`Invalid event ${message.id}: Sport cannot be in a Theatre`);
+    } // event driven architecture lab, dead letter queue
+
     const item: DBEventItem = { ...message, venueType, eventType };
     await ddbDocClient.send(
       new PutCommand({
         TableName: process.env.TABLE_NAME,
         Item: item,
       })
-    );
+    ); //  event driven architecture lab, sns subscription filtering 
   }
 }
