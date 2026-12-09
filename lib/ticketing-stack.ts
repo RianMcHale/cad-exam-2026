@@ -60,7 +60,7 @@ export class TicketingStack extends cdk.Stack {
 
     const failedEventsQueue = new sqs.Queue(this, "FailedEventsQ", {
       receiveMessageWaitTime: cdk.Duration.seconds(10),
-    }); // event driven architecture lab, dead-letter queue
+    }); // event driven architecture lab, dead-letter
 
     // Lambda functions
 
@@ -94,6 +94,7 @@ export class TicketingStack extends cdk.Stack {
       timeout: cdk.Duration.seconds(15),
       memorySize: 128,
       environment: {
+        TABLE_NAME: ordersTable.tableName,
         REGION: "eu-west-1",
       },
     });
@@ -110,11 +111,27 @@ export class TicketingStack extends cdk.Stack {
 
     // Subscriptions
 
+    // event driven architecture lab, sns subscription filtering
     ticketingTopic.addSubscription(
       new subs.LambdaSubscription(lambdaA, {
         filterPolicy: {
           event_type: sns.SubscriptionFilter.stringFilter({
             allowlist: ["Concert", "Comedy", "Sport"],
+          }),
+        },
+      })
+    );
+
+    // event driven architecture lab, sns subscription filtering
+    ticketingTopic.addSubscription(
+      new subs.SqsSubscription(ordersQueue, {
+        filterPolicyWithMessageBody: {
+          detail: sns.FilterOrPolicy.policy({
+            eventId: sns.FilterOrPolicy.filter(
+              sns.SubscriptionFilter.stringFilter({
+                matchPrefixes: ["E"], 
+              })
+            ),
           }),
         },
       })
@@ -127,9 +144,18 @@ export class TicketingStack extends cdk.Stack {
       })
     );
 
+    // event driven architecture lab, dead-letter queue 
+    lambdaC.addEventSource( 
+      new events.SqsEventSource(ordersQueue, {
+        batchSize: 10,
+        maxBatchingWindow: cdk.Duration.seconds(10),
+      })
+    );
+
     // Permissions
 
     eventsTable.grantReadWriteData(lambdaA);
+    ordersTable.grantReadWriteData(lambdaC);
 
     // Output
 
